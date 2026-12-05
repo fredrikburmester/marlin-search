@@ -16,12 +16,14 @@ function checkEnvVariable(
 
 function checkEnvVariableAsInt(
   variableName: string,
-  defaultValue: number
+  defaultValue: number,
+  maxValue = Number.MAX_SAFE_INTEGER
 ): number {
-  const value = parseInt(process.env[variableName] || `${defaultValue}`, 10);
-  if (isNaN(value)) {
+  const rawValue = process.env[variableName]?.trim() || String(defaultValue);
+  const value = Number(rawValue);
+  if (!/^\d+$/.test(rawValue) || !Number.isSafeInteger(value) || value < 1 || value > maxValue) {
     console.error(
-      `Environment variable ${variableName} must be a valid number.`
+      `Environment variable ${variableName} must be an integer from 1 to ${maxValue}.`
     );
     process.exit(1); // Exit the process with a failure code
   }
@@ -36,8 +38,9 @@ export const EXPRESS_AUTH_TOKEN = checkEnvVariable("EXPRESS_AUTH_TOKEN", false);
 export const BATCH_SIZE = checkEnvVariableAsInt("BATCH_SIZE", 1000);
 export const SCRAPE_INTERVAL_MINUTES = checkEnvVariableAsInt(
   "SCRAPE_INTERVAL_MINUTES",
-  60
+  60,
+  Math.floor(2_147_483_647 / 60_000)
 );
-export const PORT = checkEnvVariableAsInt("PORT", 5000);
+export const PORT = checkEnvVariableAsInt("PORT", 5000, 65_535);
 export const INDEX_NAME =
   checkEnvVariable("INDEX_NAME", false) || "jellyfin_items";

@@ -1,6 +1,6 @@
 import { Express, Request, Response } from "express";
 import { authenticateToken } from "./middleware";
-import { scrapeJellyfin } from "./jellyfin";
+import { indexedItemTypes, scrapeJellyfin } from "./jellyfin";
 import { client, waitForSuccessfulTask } from "./meilisearch";
 import { INDEX_NAME } from "./config";
 import { logger } from "./logger";
@@ -15,18 +15,16 @@ export const setupRoutes = (app: Express) => {
   });
 
   app.get("/search", async (req: Request, res: Response) => {
-    const query = req.query.q as string;
-    let includeItemTypes = req.query.includeItemTypes;
+    const query = req.query.q;
+    const requestedTypes = req.query.includeItemTypes;
 
-    if (!query) {
-      return res.status(400).json({ error: "No query provided" });
+    if (typeof query !== "string" || !query.trim()) {
+      return res.status(400).json({ error: "q must be a nonblank string" });
     }
 
-    // Ensure includeItemTypes is an array
-    if (typeof includeItemTypes === "string") {
-      includeItemTypes = [includeItemTypes];
-    } else if (!Array.isArray(includeItemTypes)) {
-      includeItemTypes = [];
+    const includeItemTypes = [requestedTypes ?? []].flat();
+    if (includeItemTypes.some((type) => typeof type !== "string" || !indexedItemTypes.has(type))) {
+      return res.status(400).json({ error: "includeItemTypes contains an unsupported item type" });
     }
 
     const filterQuery =

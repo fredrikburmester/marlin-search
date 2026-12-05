@@ -8,6 +8,15 @@ import {
 import { logger } from "./logger";
 import { client, ensureIndexExists, waitForSuccessfulTask } from "./meilisearch";
 
+export const indexedItemTypes: ReadonlySet<string> = new Set([
+  "Movie",
+  "Series",
+  "Episode",
+  "MusicArtist",
+  "MusicAlbum",
+  "Audio",
+]);
+
 export const scrapeJellyfin = async (): Promise<{
   status: string;
   message: string;
@@ -28,18 +37,10 @@ export const scrapeJellyfin = async (): Promise<{
       throw failure.reason;
     }
   };
-  const allowedTypes = new Set([
-    "Movie",
-    "Series",
-    "Episode",
-    "MusicArtist",
-    "MusicAlbum",
-    "Audio",
-  ]);
 
   try {
     await ensureIndexExists(false);
-    for (const type of allowedTypes) {
+    for (const type of indexedItemTypes) {
       logger.info(`Fetching items of type ${type} from Jellyfin...`);
 
       const totalItemsResponse = await axios.get(`${JELLYFIN_URL}/Items`, {
