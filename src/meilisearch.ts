@@ -19,9 +19,12 @@ export async function waitForSuccessfulTask({ taskUid }: { taskUid: number }) {
   }
 }
 
-export const ensureIndexExists = async () => {
+export const ensureIndexExists = async (updateExistingSettings = true) => {
   try {
     await client.getIndex(INDEX_NAME);
+    if (!updateExistingSettings) {
+      return;
+    }
     logger.info(`Index \`${INDEX_NAME}\` already exists.`);
   } catch (e: any) {
     if (e.code === "index_not_found") {

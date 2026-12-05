@@ -6,7 +6,7 @@ import {
   INDEX_NAME,
 } from "./config";
 import { logger } from "./logger";
-import { client, waitForSuccessfulTask } from "./meilisearch";
+import { client, ensureIndexExists, waitForSuccessfulTask } from "./meilisearch";
 
 export const scrapeJellyfin = async (): Promise<{
   status: string;
@@ -27,6 +27,7 @@ export const scrapeJellyfin = async (): Promise<{
   ]);
 
   try {
+    await ensureIndexExists(false);
     for (const type of allowedTypes) {
       logger.info(`Fetching items of type ${type} from Jellyfin...`);
 
