@@ -8,7 +8,7 @@ export const authenticateToken = (
 ) => {
   const token = req.headers["authorization"];
 
-  if (token === EXPRESS_AUTH_TOKEN) {
+  if (EXPRESS_AUTH_TOKEN?.trim() && token === EXPRESS_AUTH_TOKEN) {
     next();
   } else {
     res
