@@ -35,6 +35,7 @@ export const JELLYFIN_API_KEY = checkEnvVariable("JELLYFIN_API_KEY");
 export const MEILISEARCH_URL = checkEnvVariable("MEILISEARCH_URL");
 export const MEILISEARCH_API_KEY = checkEnvVariable("MEILISEARCH_API_KEY");
 export const EXPRESS_AUTH_TOKEN = checkEnvVariable("EXPRESS_AUTH_TOKEN", false);
+export const SEARCH_AUTH_TOKEN = process.env.SEARCH_AUTH_TOKEN?.trim();
 export const BATCH_SIZE = checkEnvVariableAsInt("BATCH_SIZE", 1000);
 export const SCRAPE_INTERVAL_MINUTES = checkEnvVariableAsInt(
   "SCRAPE_INTERVAL_MINUTES",

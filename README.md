@@ -47,11 +47,24 @@ To install Marlin Search, follow these steps:
    - MEILISEARCH_API_KEY=
    - SCRAPE_INTERVAL_MINUTES=60
    - EXPRESS_AUTH_TOKEN=
+   - SEARCH_AUTH_TOKEN= (optional)
    - BATCH_SIZE=1000
 
 4. Run `docker-compose up -d --build` to start the application.
 5. To start indexing manually, POST to `/create-index` with your `EXPRESS_AUTH_TOKEN` in the `Authorization` header. Admin routes require a nonblank token. The scheduled scrape and search remain available without one.
 6. Start searching with GET requests to `/search?q=QUERY`.
+
+## Search authentication
+
+Set `SEARCH_AUTH_TOKEN` to a separate, randomly generated secret to require it on
+`GET /search`. Clients send the secret in the `X-Marlin-Search-Token` header.
+Without a configured search token, existing clients can continue searching as before.
+
+In Streamyfin versions that support integration custom headers, add
+`X-Marlin-Search-Token` under **Settings → Plugins → Marlin** and enter your
+search token as its value. Use HTTPS when clients connect over the internet.
+Every client with the search token can query the same Marlin index. The token
+does not grant access to admin routes.
 
 ## Routes
 
