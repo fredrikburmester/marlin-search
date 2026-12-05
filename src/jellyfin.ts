@@ -16,7 +16,17 @@ export const scrapeJellyfin = async (): Promise<{
     Authorization: `MediaBrowser Token="${JELLYFIN_API_KEY}"`,
   };
   const batchSize = BATCH_SIZE || 1000;
-  const items = [];
+  const index = client.index(INDEX_NAME);
+  const pendingTasks: { taskUid: number }[] = [];
+  const waitForPendingTasks = async () => {
+    const tasks = await Promise.allSettled(
+      pendingTasks.splice(0).map(waitForSuccessfulTask)
+    );
+    const failure = tasks.find((task) => task.status === "rejected");
+    if (failure?.status === "rejected") {
+      throw failure.reason;
+    }
+  };
   const allowedTypes = new Set([
     "Movie",
     "Series",
@@ -48,11 +58,11 @@ export const scrapeJellyfin = async (): Promise<{
         `Total ${type} items found: ${totalItems}. Fetching in ${totalBatches} batches of ${batchSize}...`
       );
 
-      for (let index = 0; index < totalBatches; index++) {
-        const startIndex = index * batchSize;
+      for (let batch = 0; batch < totalBatches; batch++) {
+        const startIndex = batch * batchSize;
         logger.info(
           `Fetching batch ${
-            index + 1
+            batch + 1
           }/${totalBatches} of type ${type} starting at index ${startIndex}...`
         );
 
@@ -71,7 +81,7 @@ export const scrapeJellyfin = async (): Promise<{
 
         logger.info(
           `Batch ${
-            index + 1
+            batch + 1
           }/${totalBatches} of type ${type} fetched successfully.`
         );
         const batchItems = response.data.Items || [];
@@ -95,29 +105,26 @@ export const scrapeJellyfin = async (): Promise<{
           RunTimeTicks: item.RunTimeTicks,
         }));
 
-        items.push(...filteredItems);
+        if (filteredItems.length > 0) {
+          pendingTasks.push(await index.addDocuments(filteredItems));
+          if (pendingTasks.length >= 8) {
+            await waitForPendingTasks();
+          }
+        }
       }
 
-      logger.info(
-        `Finished fetching all batches for type ${type}, found ${items.length} items. Now adding to MeiliSearch...`
-      );
-
-      const index = client.index(INDEX_NAME);
-      if (items.length > 0) {
-        await waitForSuccessfulTask(await index.addDocuments(items));
-      }
-      logger.info(
-        `Added ${items.length} items of type ${type} to MeiliSearch.`
-      );
-
-      items.length = 0;
+      logger.info(`Finished fetching all batches for type ${type}.`);
     }
 
+    await waitForPendingTasks();
     return {
       status: "success",
       message: `All items have been added to MeiliSearch.`,
     };
   } catch (error: any) {
+    await waitForPendingTasks().catch((taskError) => {
+      logger.error(`Meilisearch task failed during scrape cleanup: ${taskError.message}`);
+    });
     logger.error(`Error occurred: ${error.message}`);
     return {
       status: "error",
