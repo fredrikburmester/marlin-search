@@ -12,7 +12,9 @@ export const scrapeJellyfin = async (): Promise<{
   status: string;
   message: string;
 }> => {
-  const headers = { "X-Emby-Token": JELLYFIN_API_KEY! };
+  const headers = {
+    Authorization: `MediaBrowser Token="${JELLYFIN_API_KEY}"`,
+  };
   const batchSize = BATCH_SIZE || 1000;
   const items = [];
   const allowedTypes = new Set([

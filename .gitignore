@@ -144,3 +144,4 @@ docker-compose.override.*.yml
 
 # Local Development files
 *.local
+obsidian-pending-notes.md
