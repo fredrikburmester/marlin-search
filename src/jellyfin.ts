@@ -17,6 +17,7 @@ export const scrapeJellyfin = async (): Promise<{
   };
   const batchSize = BATCH_SIZE || 1000;
   const index = client.index(INDEX_NAME);
+  const seenIds = new Set<string>();
   const pendingTasks: { taskUid: number }[] = [];
   const waitForPendingTasks = async () => {
     const tasks = await Promise.allSettled(
@@ -53,17 +54,17 @@ export const scrapeJellyfin = async (): Promise<{
       });
 
       const totalItems = totalItemsResponse.data.TotalRecordCount;
+      if (!Number.isSafeInteger(totalItems) || totalItems < 0) {
+        throw new Error(`Invalid Jellyfin item count for ${type}`);
+      }
       const totalBatches = Math.ceil(totalItems / batchSize);
       logger.info(
         `Total ${type} items found: ${totalItems}. Fetching in ${totalBatches} batches of ${batchSize}...`
       );
 
-      for (let batch = 0; batch < totalBatches; batch++) {
-        const startIndex = batch * batchSize;
+      for (let startIndex = 0; startIndex < totalItems;) {
         logger.info(
-          `Fetching batch ${
-            batch + 1
-          }/${totalBatches} of type ${type} starting at index ${startIndex}...`
+          `Fetching ${type} items starting at index ${startIndex}...`
         );
 
         const response = await axios.get(`${JELLYFIN_URL}/Items`, {
@@ -79,12 +80,22 @@ export const scrapeJellyfin = async (): Promise<{
           timeout: 30000,
         });
 
-        logger.info(
-          `Batch ${
-            batch + 1
-          }/${totalBatches} of type ${type} fetched successfully.`
-        );
-        const batchItems = response.data.Items || [];
+        const batchItems = response.data.Items;
+        if (
+          response.data.TotalRecordCount !== totalItems ||
+          !Array.isArray(batchItems) ||
+          batchItems.length === 0 ||
+          batchItems.length > Math.min(batchSize, totalItems - startIndex)
+        ) {
+          throw new Error(`Jellyfin returned an inconsistent page for ${type} at ${startIndex}`);
+        }
+
+        for (const { Id } of batchItems) {
+          if (typeof Id !== "string" || !Id || seenIds.has(Id)) {
+            throw new Error(`Jellyfin returned a missing or duplicate item ID for ${type}`);
+          }
+          seenIds.add(Id);
+        }
 
         const filteredItems = batchItems.map((item: any) => ({
           Id: item.Id,
@@ -105,18 +116,44 @@ export const scrapeJellyfin = async (): Promise<{
           RunTimeTicks: item.RunTimeTicks,
         }));
 
-        if (filteredItems.length > 0) {
-          pendingTasks.push(await index.addDocuments(filteredItems));
-          if (pendingTasks.length >= 8) {
-            await waitForPendingTasks();
-          }
+        pendingTasks.push(await index.addDocuments(filteredItems));
+        if (pendingTasks.length >= 8) {
+          await waitForPendingTasks();
         }
+        startIndex += batchItems.length;
       }
 
       logger.info(`Finished fetching all batches for type ${type}.`);
     }
 
     await waitForPendingTasks();
+    const staleIds: string[] = [];
+    for (let offset = 0; ;) {
+      const { results, total } = await index.getDocuments<{ Id: string }>({
+        fields: ["Id"],
+        offset,
+        limit: batchSize,
+      });
+      for (const { Id } of results) {
+        if (!seenIds.has(Id)) {
+          staleIds.push(Id);
+        }
+      }
+      offset += results.length;
+      if (offset >= total) {
+        break;
+      }
+      if (results.length === 0) {
+        throw new Error("Meilisearch returned an incomplete document list");
+      }
+    }
+
+    for (let offset = 0; offset < staleIds.length; offset += batchSize) {
+      await waitForSuccessfulTask(
+        await index.deleteDocuments(staleIds.slice(offset, offset + batchSize))
+      );
+    }
+    logger.info(`Removed ${staleIds.length} stale documents from Meilisearch.`);
     return {
       status: "success",
       message: `All items have been added to MeiliSearch.`,
