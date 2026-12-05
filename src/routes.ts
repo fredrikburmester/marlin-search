@@ -1,28 +1,35 @@
 import { Express, Request, Response } from "express";
-import { authenticateToken } from "./middleware";
-import { scrapeJellyfin } from "./jellyfin";
-import { client } from "./meilisearch";
+import { authenticateSearch, authenticateToken } from "./middleware";
+import { indexedItemTypes, scrapeJellyfin } from "./jellyfin";
+import { client, waitForSuccessfulTask } from "./meilisearch";
 import { INDEX_NAME } from "./config";
 import { logger } from "./logger";
+import { startIndexJob } from "./index-job";
+
+const indexBusy = (res: Response) =>
+  res.status(409).json({ status: "error", message: "An index job is already running." });
 
 export const setupRoutes = (app: Express) => {
   app.get("/up", async (req: Request, res: Response) => {
     res.sendStatus(200);
   });
 
-  app.get("/search", async (req: Request, res: Response) => {
-    const query = req.query.q as string;
-    let includeItemTypes = req.query.includeItemTypes;
+  app.get("/search", authenticateSearch, async (req: Request, res: Response) => {
+    const query = req.query.q;
+    const requestedTypes = req.query.includeItemTypes;
 
-    if (!query) {
-      return res.status(400).json({ error: "No query provided" });
+    if (typeof query !== "string" || !query.trim()) {
+      return res.status(400).json({ error: "q must be a nonblank string" });
     }
 
-    // Ensure includeItemTypes is an array
-    if (typeof includeItemTypes === "string") {
-      includeItemTypes = [includeItemTypes];
-    } else if (!Array.isArray(includeItemTypes)) {
-      includeItemTypes = [];
+    const itemTypes = [requestedTypes ?? []].flat();
+    if (!itemTypes.every((type): type is string => typeof type === "string" && /^[A-Za-z]+$/.test(type))) {
+      return res.status(400).json({ error: "includeItemTypes must contain Jellyfin item type names" });
+    }
+
+    const includeItemTypes = itemTypes.filter((type) => indexedItemTypes.has(type));
+    if (itemTypes.length > 0 && includeItemTypes.length === 0) {
+      return res.json({ ids: [] });
     }
 
     const filterQuery =
@@ -48,21 +55,25 @@ export const setupRoutes = (app: Express) => {
     "/create-index",
     authenticateToken,
     (req: Request, res: Response) => {
+      const startTime = Date.now();
+      const job = startIndexJob(scrapeJellyfin);
+      if (!job) {
+        return indexBusy(res);
+      }
+
       res.status(200).json({
         status: "job started",
         message: "Scraping job is running in the background.",
       });
 
-      (async () => {
-        const startTime = Date.now();
-        const { status, message } = await scrapeJellyfin();
+      job.then(({ status, message }) => {
         const elapsedTime = (Date.now() - startTime) / 1000;
         logger.info(`Scrape completed in ${elapsedTime.toFixed(2)} seconds`);
 
         if (status !== "success") {
           logger.error(`Scraping failed: ${message}`);
         }
-      })().catch((error) => {
+      }).catch((error) => {
         logger.error(`Unexpected error in background job: ${error.message}`);
       });
     }
@@ -72,9 +83,16 @@ export const setupRoutes = (app: Express) => {
     "/clear-index",
     authenticateToken,
     async (req: Request, res: Response) => {
-      try {
+      const job = startIndexJob(async () => {
         const index = client.index(INDEX_NAME);
-        await index.deleteAllDocuments();
+        await waitForSuccessfulTask(await index.deleteAllDocuments());
+      });
+      if (!job) {
+        return indexBusy(res);
+      }
+
+      try {
+        await job;
         logger.info("Index cleared successfully.");
         res
           .status(200)
@@ -93,8 +111,15 @@ export const setupRoutes = (app: Express) => {
     "/delete-index",
     authenticateToken,
     async (req: Request, res: Response) => {
+      const job = startIndexJob(async () => {
+        await waitForSuccessfulTask(await client.deleteIndex(INDEX_NAME));
+      });
+      if (!job) {
+        return indexBusy(res);
+      }
+
       try {
-        await client.deleteIndex(INDEX_NAME);
+        await job;
         logger.info(`Index \`${INDEX_NAME}\` deleted successfully.`);
         res.status(200).json({
           status: "success",
