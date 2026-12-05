@@ -1,7 +1,7 @@
 import { Express, Request, Response } from "express";
 import { authenticateToken } from "./middleware";
 import { scrapeJellyfin } from "./jellyfin";
-import { client } from "./meilisearch";
+import { client, waitForSuccessfulTask } from "./meilisearch";
 import { INDEX_NAME } from "./config";
 import { logger } from "./logger";
 
@@ -74,7 +74,7 @@ export const setupRoutes = (app: Express) => {
     async (req: Request, res: Response) => {
       try {
         const index = client.index(INDEX_NAME);
-        await index.deleteAllDocuments();
+        await waitForSuccessfulTask(await index.deleteAllDocuments());
         logger.info("Index cleared successfully.");
         res
           .status(200)
@@ -94,7 +94,7 @@ export const setupRoutes = (app: Express) => {
     authenticateToken,
     async (req: Request, res: Response) => {
       try {
-        await client.deleteIndex(INDEX_NAME);
+        await waitForSuccessfulTask(await client.deleteIndex(INDEX_NAME));
         logger.info(`Index \`${INDEX_NAME}\` deleted successfully.`);
         res.status(200).json({
           status: "success",

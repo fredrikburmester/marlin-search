@@ -6,7 +6,7 @@ import {
   INDEX_NAME,
 } from "./config";
 import { logger } from "./logger";
-import { client } from "./meilisearch";
+import { client, waitForSuccessfulTask } from "./meilisearch";
 
 export const scrapeJellyfin = async (): Promise<{
   status: string;
@@ -102,7 +102,9 @@ export const scrapeJellyfin = async (): Promise<{
       );
 
       const index = client.index(INDEX_NAME);
-      await index.addDocuments(items);
+      if (items.length > 0) {
+        await waitForSuccessfulTask(await index.addDocuments(items));
+      }
       logger.info(
         `Added ${items.length} items of type ${type} to MeiliSearch.`
       );

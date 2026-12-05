@@ -7,6 +7,18 @@ export const client = new Client({
   apiKey: MEILISEARCH_API_KEY,
 });
 
+export async function waitForSuccessfulTask({ taskUid }: { taskUid: number }) {
+  const task = await client.waitForTask(taskUid, {
+    timeOutMs: 30 * 60 * 1000,
+    intervalMs: 1000,
+  });
+  if (task.status !== "succeeded") {
+    throw new Error(
+      `Meilisearch task ${taskUid} ${task.status}: ${task.error?.message ?? "No error details"}`
+    );
+  }
+}
+
 export const ensureIndexExists = async () => {
   try {
     await client.getIndex(INDEX_NAME);
@@ -14,7 +26,9 @@ export const ensureIndexExists = async () => {
   } catch (e: any) {
     if (e.code === "index_not_found") {
       try {
-        await client.createIndex(INDEX_NAME, { primaryKey: "Id" });
+        await waitForSuccessfulTask(
+          await client.createIndex(INDEX_NAME, { primaryKey: "Id" })
+        );
         logger.info(`Index \`${INDEX_NAME}\` created successfully.`);
       } catch (createError: any) {
         logger.error(`Failed to create index: ${createError.message}`);
@@ -29,21 +43,21 @@ export const ensureIndexExists = async () => {
   try {
     const index = client.index(INDEX_NAME);
 
-    await index.updateFilterableAttributes([
+    await waitForSuccessfulTask(await index.updateFilterableAttributes([
       "Type",
       "MediaType",
       "IsFolder",
       "Container",
       "OfficialRating",
-    ]);
+    ]));
     logger.info("Updated filterable attributes.");
 
-    await index.updateSortableAttributes([
+    await waitForSuccessfulTask(await index.updateSortableAttributes([
       "Name",
       "ProductionYear",
       "CriticRating",
       "RunTimeTicks",
-    ]);
+    ]));
     logger.info("Updated sortable attributes.");
   } catch (e: any) {
     logger.error(`Failed to update attributes: ${e.message}`);
